@@ -5,6 +5,8 @@ import hashlib
 import random
 from db_connection import get_db
 from ml_logic import ml_manager
+from websocket_manager import manager
+from fastapi import WebSocket, WebSocketDisconnect
 
 app = FastAPI(title="CINEMOD API")
 
@@ -259,3 +261,19 @@ async def get_user_emotion_profile(user_id: int):
     
     conn.close()
     return {"profile": profile_percentages}
+
+
+@app.websocket("/ws/{room_id}")
+async def websocket_endpoint(websocket: WebSocket, room_id: str):
+    await manager.connect(websocket, room_id)
+    try:
+        while True:
+            data = await websocket.receive_text()
+            # İstemciden "get_question" komutu gelirse canlı soru üretip dağıtır
+            if data == "get_question":
+                await manager.send_next_question(room_id, genre="Bilim Kurgu Filmleri")
+            else:
+                # Normal sohbet veya şık yanıtı mesajlarını yayınla
+                await manager.broadcast(data, room_id)
+    except WebSocketDisconnect:
+        manager.disconnect(websocket, room_id)
