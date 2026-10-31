@@ -18,3 +18,12 @@ database/movies.db
 .idea/
 .vscode/
 *.iml
+
+
+# Environment variables
+.env
+.env.*
+
+# Python
+__pycache__/
+*.py[cod]

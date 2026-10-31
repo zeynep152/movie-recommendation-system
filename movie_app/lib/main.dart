@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'services/user_session.dart';
 import 'screens/home_screen.dart'; 
+import 'screens/quiz_room_screen.dart'; // 🌟 Yeni ekranımız eklendi
+import 'screens/lobby_screen.dart';
 
 void main() async {
   // 1. Flutter'ın sistem araçlarını (SharedPreferences, vb.) hazır hale getirir
   WidgetsFlutterBinding.ensureInitialized();
   
   // 2. Not defterini oku: "Kayıtlı bir kullanıcı var mı?"
-  // Bu işlem SharedPreferences kullanarak veriyi çeker.
   await UserSession().loadSession();
 
   // 3. Uygulamayı çalıştır
@@ -21,13 +22,13 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'CINEMOD',
-      // Sağ üstteki 'Debug' bandını kaldırır, profesyonel görünüm sağlar
+      // Sağ üstteki 'Debug' bandını kaldırır
       debugShowCheckedModeBanner: false,
       
-      // 🌟 Uygulama genelinde CINEMOD'un sinematik karanlık temasını uygular
+      // CINEMOD karanlık teması
       theme: ThemeData(
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF121212), // Koyu arka plan
+        scaffoldBackgroundColor: const Color(0xFF121212),
         primarySwatch: Colors.amber,
         appBarTheme: const AppBarTheme(
           backgroundColor: Color(0xFF1F1F1F),
@@ -35,8 +36,11 @@ class MyApp extends StatelessWidget {
         ),
       ),
       
-      // Uygulama açıldığında ilk gideceği sayfa: HomeScreen
-      home: const HomeScreen(),
+      // İki telefonlu canlı test/sunum için Lobi ekranı:
+      home:LobbyScreen(),
+
+      // Tekli ekran testi yapmak isterseniz üsttekini yorum yapıp bunu açabilirsiniz:
+      // home: const QuizRoomScreen(roomId: 'quiz_room_1'),
     );
   }
 }
