@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'dart:math';
 import 'quiz_room_screen.dart';
 import '../config.dart';
+import '../services/user_session.dart';
 
 class LobbyScreen extends StatefulWidget {
   const LobbyScreen({super.key});
@@ -13,24 +15,64 @@ class LobbyScreen extends StatefulWidget {
 
 class _LobbyScreenState extends State<LobbyScreen> {
   final TextEditingController _codeController = TextEditingController();
+  final TextEditingController _nameController = TextEditingController();
   bool _isLoading = false;
 
+  // Oda ayarları (çok oyunculu lobi)
+  int _minPlayers = 2;
+  int _maxPlayers = 8;
+  int _countdownSeconds = 30;
+
+  @override
+  void initState() {
+    super.initState();
+    // Giriş yapılmışsa kullanıcı adı, yoksa rastgele bir isim önerilir
+    _nameController.text = UserSession().username ?? "Oyuncu_${Random().nextInt(900) + 100}";
+  }
+
+  @override
+  void dispose() {
+    _codeController.dispose();
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  // İsim WebSocket mesajlarında ':' ile ayrıldığı için ':' karakteri temizlenir
+  String? _playerName() {
+    final name = _nameController.text.replaceAll(':', '').trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Lütfen bir oyuncu adı girin!')),
+      );
+      return null;
+    }
+    return name;
+  }
+
   Future<void> _createRoom() async {
+    final name = _playerName();
+    if (name == null) return;
+
     setState(() => _isLoading = true);
     try {
-      // DÜZELTME: httpBase değişkeni bağlandı
       final response = await http.post(
         Uri.parse('$httpBase/create-room'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'min_players': _minPlayers,
+          'max_players': _maxPlayers,
+          'countdown_seconds': _countdownSeconds,
+        }),
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         String createdRoomId = data['room_id'];
-        
+
         if (mounted) {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (context) => QuizRoomScreen(roomId: createdRoomId),
+              builder: (context) => QuizRoomScreen(roomId: createdRoomId, playerName: name),
             ),
           );
         }
@@ -47,12 +89,15 @@ class _LobbyScreenState extends State<LobbyScreen> {
   }
 
   void _joinRoom() {
+    final name = _playerName();
+    if (name == null) return;
+
     String code = _codeController.text.trim();
     if (code.length == 6) {
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (context) => QuizRoomScreen(roomId: code),
+          builder: (context) => QuizRoomScreen(roomId: code, playerName: name),
         ),
       );
     } else {
@@ -60,6 +105,33 @@ class _LobbyScreenState extends State<LobbyScreen> {
         const SnackBar(content: Text('Lütfen 6 haneli geçerli bir oda kodu girin!')),
       );
     }
+  }
+
+  Widget _settingDropdown(String label, int value, List<int> options, ValueChanged<int> onChanged) {
+    return Expanded(
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: const TextStyle(color: Colors.grey),
+          filled: true,
+          fillColor: const Color(0xFF1E1E1E),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<int>(
+            value: value,
+            isExpanded: true,
+            dropdownColor: const Color(0xFF2A2A2A),
+            style: const TextStyle(color: Colors.white, fontSize: 16),
+            items: options.map((o) => DropdownMenuItem(value: o, child: Text('$o'))).toList(),
+            onChanged: (v) {
+              if (v != null) onChanged(v);
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -70,12 +142,50 @@ class _LobbyScreenState extends State<LobbyScreen> {
         title: const Text('Cinemod Lobi', style: TextStyle(color: Colors.white)),
         backgroundColor: const Color(0xFF1E1E1E),
       ),
-      body: Padding(
+      body: Center(
+        child: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            TextField(
+              controller: _nameController,
+              maxLength: 16,
+              style: const TextStyle(color: Colors.white, fontSize: 16),
+              textAlign: TextAlign.center,
+              decoration: InputDecoration(
+                labelText: 'Oyuncu Adın',
+                labelStyle: const TextStyle(color: Colors.grey),
+                filled: true,
+                fillColor: const Color(0xFF1E1E1E),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+              ),
+            ),
+            const SizedBox(height: 16),
+            // Oda ayarları: min/max oyuncu ve katılım süresi
+            Row(
+              children: [
+                _settingDropdown('Min', _minPlayers, List.generate(7, (i) => i + 2), (v) {
+                  setState(() {
+                    _minPlayers = v;
+                    if (_maxPlayers < v) _maxPlayers = v;
+                  });
+                }),
+                const SizedBox(width: 8),
+                _settingDropdown('Maks', _maxPlayers, List.generate(7, (i) => i + 2), (v) {
+                  setState(() {
+                    _maxPlayers = v;
+                    if (_minPlayers > v) _minPlayers = v;
+                  });
+                }),
+                const SizedBox(width: 8),
+                _settingDropdown('Süre (sn)', _countdownSeconds, const [15, 30, 60], (v) {
+                  setState(() => _countdownSeconds = v);
+                }),
+              ],
+            ),
+            const SizedBox(height: 12),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.amber,
@@ -124,6 +234,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
               child: const Text('Odaya Katıl 🚀', style: TextStyle(color: Colors.amber, fontSize: 16, fontWeight: FontWeight.bold)),
             ),
           ],
+        ),
         ),
       ),
     );

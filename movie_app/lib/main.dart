@@ -40,7 +40,7 @@ class MyApp extends StatelessWidget {
       home:LobbyScreen(),
 
       // Tekli ekran testi yapmak isterseniz üsttekini yorum yapıp bunu açabilirsiniz:
-      // home: const QuizRoomScreen(roomId: 'quiz_room_1'),
+      // home: const QuizRoomScreen(roomId: 'quiz_room_1', playerName: 'Test'),
     );
   }
 }

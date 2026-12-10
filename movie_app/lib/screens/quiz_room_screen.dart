@@ -1,5 +1,5 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:confetti/confetti.dart';
@@ -7,7 +7,8 @@ import '../config.dart';
 
 class QuizRoomScreen extends StatefulWidget {
   final String roomId;
-  const QuizRoomScreen({super.key, required this.roomId});
+  final String playerName;
+  const QuizRoomScreen({super.key, required this.roomId, required this.playerName});
 
   @override
   State<QuizRoomScreen> createState() => _QuizRoomScreenState();
@@ -35,10 +36,57 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
   Map<String, dynamic> scores = {};
   List<String> logs = [];
 
+  // Çok oyunculu lobi bilgileri
+  int minPlayers = 2;
+  int maxPlayers = 8;
+  int? countdownLeft;          // Oyunun başlamasına kalan saniye (null: geri sayım yok)
+  Timer? _countdownTimer;
+  List<dynamic> leaderboard = []; // Oyun sonu sıralaması
+
+  // Hız odaklı soru bilgileri
+  int questionTimeLimit = 15;
+  int? questionTimeLeft;       // Sorunun kapanmasına kalan saniye
+  Timer? _questionTimer;
+  String? revealedAnswer;      // Soru kapanınca sunucunun açıkladığı doğru cevap
+  int answeredCount = 0;
+  int answeredTotal = 0;
+
+  // Yeni soru geldiğinde ekranı sıfırlar ve soru sayacını başlatır
+  void _onNewQuestion(int? seconds) {
+    selectedOption = null;
+    revealedAnswer = null;
+    answeredCount = 0;
+    answeredTotal = 0;
+    _questionTimer?.cancel();
+    questionTimeLeft = seconds;
+    if (seconds == null) return;
+    _questionTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return;
+      setState(() {
+        if ((questionTimeLeft ?? 0) > 0) questionTimeLeft = questionTimeLeft! - 1;
+      });
+      if ((questionTimeLeft ?? 0) <= 0) timer.cancel();
+    });
+  }
+
+  // Sunucudan gelen geri sayımı ekranda saniye saniye azaltır
+  void _startLocalCountdown(int? seconds) {
+    _countdownTimer?.cancel();
+    countdownLeft = seconds;
+    if (seconds == null) return;
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return;
+      setState(() {
+        if ((countdownLeft ?? 0) > 0) countdownLeft = countdownLeft! - 1;
+      });
+      if ((countdownLeft ?? 0) <= 0) timer.cancel();
+    });
+  }
+
   @override
   void initState() {
     super.initState();
-    myUsername = "Oyuncu_${Random().nextInt(90) + 10}";
+    myUsername = widget.playerName;
 
     _confettiController = ConfettiController(duration: const Duration(seconds: 5));
 
@@ -58,39 +106,73 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
         if (decoded is Map<String, dynamic>) {
           String type = decoded['type'] ?? '';
 
-          if (type == 'ROOM_STATE') {
+          if (type == 'JOIN_REJECTED') {
+            // Oda dolu / oyun başlamış / isim kullanımda / oda yok
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Odaya katılamadın: ${decoded['reason']}')),
+              );
+              Navigator.pop(context);
+            }
+          } else if (type == 'ROOM_STATE') {
             setState(() {
               gameStarted = decoded['game_started'] ?? false;
               players = List<String>.from(decoded['players'] ?? []);
               scores = Map<String, dynamic>.from(decoded['scores'] ?? {});
 
               if (gameStarted) {
+                _startLocalCountdown(null);
                 poolMovies = List<String>.from(decoded['movies'] ?? []);
                 bannedMovies = List<String>.from(decoded['banned_movies'] ?? []);
                 currentTurnPlayer = decoded['current_turn'];
                 activeMovie = decoded['active_movie'];
-                currentQuestion = decoded['current_question'];
+                questionTimeLimit = decoded['time_limit'] ?? questionTimeLimit;
+                final newQuestion = decoded['current_question'];
+                // İlk soru (veya yeniden bağlanınca mevcut soru) ROOM_STATE ile gelir
+                if (newQuestion != null && newQuestion['question'] != currentQuestion?['question']) {
+                  _onNewQuestion(decoded['question_time_left'] ?? questionTimeLimit);
+                }
+                currentQuestion = newQuestion;
+                questionCount = decoded['question_count'] ?? questionCount;
+              } else {
+                minPlayers = decoded['min_players'] ?? minPlayers;
+                maxPlayers = decoded['max_players'] ?? maxPlayers;
+                _startLocalCountdown(decoded['countdown_seconds_left']);
               }
             });
-          } else if (type == 'SCORE_UPDATE') {
+          } else if (type == 'PLAYER_ANSWERED') {
             setState(() {
-              scores = Map<String, dynamic>.from(decoded['scores'] ?? {});
-              logs.add("🎉 ${decoded['winner']} doğru cevabı vererek +10 Puan kazandı!");
+              answeredCount = decoded['answered_count'] ?? answeredCount;
+              answeredTotal = decoded['player_count'] ?? answeredTotal;
             });
-          } else if (type == 'NO_WINNER') {
+          } else if (type == 'QUESTION_RESULT') {
+            // Soru kapandı: doğru cevap ve hıza göre kazanılan puanlar açıklanır
+            _questionTimer?.cancel();
             setState(() {
-              logs.add("❌ İki oyuncu da bilemedi! Doğru cevap: ${decoded['correct_answer']}");
+              questionTimeLeft = null;
+              revealedAnswer = decoded['correct_answer'];
+              scores = Map<String, dynamic>.from(decoded['scores'] ?? scores);
+              final roundPoints = Map<String, dynamic>.from(decoded['round_points'] ?? {});
+              if (roundPoints.isEmpty) {
+                logs.add("❌ Soru $questionCount: Kimse bilemedi! Doğru cevap: $revealedAnswer");
+              } else {
+                final gains = roundPoints.entries.map((e) => "${e.key} +${e.value}").join(", ");
+                logs.add("✅ Soru $questionCount: $gains");
+              }
             });
           } else if (type == 'NEW_QUESTION') {
             setState(() {
               currentQuestion = decoded['current_question'];
               questionCount = decoded['question_count'] ?? questionCount;
-              selectedOption = null;
+              questionTimeLimit = decoded['time_limit'] ?? questionTimeLimit;
+              _onNewQuestion(questionTimeLimit);
             });
           } else if (type == 'GAME_OVER') {
             setState(() {
               isGameOver = true;
               finalWinner = decoded['winner'] ?? '';
+              scores = Map<String, dynamic>.from(decoded['scores'] ?? scores);
+              leaderboard = decoded['leaderboard'] ?? [];
             });
             _confettiController.play();
           }
@@ -106,7 +188,8 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
   }
 
   void submitAnswer(String option) {
-    if (selectedOption == null) {
+    // Soru kapandıysa veya süre bittiyse cevap gönderilmez
+    if (selectedOption == null && revealedAnswer == null && (questionTimeLeft ?? 1) > 0) {
       setState(() => selectedOption = option);
       channel.sink.add("SUBMIT_ANSWER:$myUsername:$option");
     }
@@ -114,6 +197,8 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
 
   @override
   void dispose() {
+    _countdownTimer?.cancel();
+    _questionTimer?.cancel();
     _confettiController.dispose();
     channel.sink.close();
     super.dispose();
@@ -121,10 +206,9 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
 
   @override
   Widget build(BuildContext context) {
-    String p1 = players.isNotEmpty ? players[0] : "Oyuncu 1";
-    String p2 = players.length > 1 ? players[1] : "Oyuncu 2";
-    int s1 = scores[p1] ?? 0;
-    int s2 = scores[p2] ?? 0;
+    // Skor şeridi için oyuncular puana göre sıralanır
+    final rankedPlayers = List<String>.from(players)
+      ..sort((a, b) => ((scores[b] ?? 0) as num).compareTo((scores[a] ?? 0) as num));
 
     return Scaffold(
       backgroundColor: const Color(0xFF121212),
@@ -140,54 +224,64 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
         children: [
           Column(
             children: [
+              // Skor şeridi: tüm oyuncular puan sırasıyla (yatay kaydırılabilir)
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                height: 64,
                 color: const Color(0xFF1F1F1F),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          p1 == myUsername ? "$p1 (Ben)" : p1,
-                          style: const TextStyle(
-                            color: Colors.amber,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  children: rankedPlayers.map((p) {
+                    final isMe = p == myUsername;
+                    return Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: isMe ? Colors.amber.withOpacity(0.15) : const Color(0xFF2A2A2A),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: isMe ? Colors.amber : Colors.transparent),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            isMe ? "$p (Ben)" : p,
+                            style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold, fontSize: 13),
                           ),
-                        ),
-                        Text("🏆 $s1 Puan", style: const TextStyle(color: Colors.white, fontSize: 12)),
-                      ],
-                    ),
-                    const Text("VS", style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold, fontSize: 16)),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          p2 == myUsername ? "$p2 (Ben)" : p2,
-                          style: const TextStyle(
-                            color: Colors.amber,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                        ),
-                        Text("🏆 $s2 Puan", style: const TextStyle(color: Colors.white, fontSize: 12)),
-                      ],
-                    ),
-                  ],
+                          Text("🏆 ${scores[p] ?? 0} Puan", style: const TextStyle(color: Colors.white, fontSize: 12)),
+                        ],
+                      ),
+                    );
+                  }).toList(),
                 ),
               ),
               if (gameStarted && activeMovie != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10.0),
-                  child: Text(
-                    "Soru $questionCount / 10",
-                    style: const TextStyle(
-                      color: Colors.amber,
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  child: Column(
+                    children: [
+                      Text(
+                        questionTimeLeft != null
+                            ? "Soru $questionCount / 10   ⏱️ $questionTimeLeft sn"
+                            : "Soru $questionCount / 10",
+                        style: TextStyle(
+                          color: (questionTimeLeft ?? 99) <= 5 ? Colors.redAccent : Colors.amber,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      // Kalan süre çubuğu (hızlı cevap = daha çok puan)
+                      if (questionTimeLeft != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                          child: LinearProgressIndicator(
+                            value: questionTimeLeft! / questionTimeLimit,
+                            backgroundColor: const Color(0xFF2A2A2A),
+                            color: questionTimeLeft! <= 5 ? Colors.redAccent : Colors.amber,
+                            minHeight: 6,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               Expanded(
@@ -216,10 +310,36 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 30),
-                        const CircularProgressIndicator(color: Colors.amber),
-                        const SizedBox(height: 16),
-                        const Text("İkinci oyuncunun katılması bekleniyor...", style: TextStyle(color: Colors.white70)),
+                        const SizedBox(height: 24),
+                        Text(
+                          "${players.length} / $maxPlayers oyuncu",
+                          style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 12),
+                        if (countdownLeft != null)
+                          Text(
+                            "⏱️ Oyun $countdownLeft sn içinde başlıyor",
+                            style: const TextStyle(color: Colors.amber, fontSize: 16, fontWeight: FontWeight.bold),
+                          )
+                        else ...[
+                          const CircularProgressIndicator(color: Colors.amber),
+                          const SizedBox(height: 12),
+                          Text(
+                            "En az $minPlayers oyuncu bekleniyor... (${players.length}/$minPlayers)",
+                            style: const TextStyle(color: Colors.white70),
+                          ),
+                        ],
+                        const SizedBox(height: 20),
+                        // Odadaki oyuncular
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.center,
+                          children: players.map((p) => Chip(
+                                avatar: const Icon(Icons.person, size: 18),
+                                label: Text(p == myUsername ? "$p (Ben)" : p),
+                              )).toList(),
+                        ),
                       ],
                       if (gameStarted && activeMovie == null) ...[
                         const SizedBox(height: 10),
@@ -270,6 +390,16 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
                           }).toList(),
                         ),
                       ],
+                      if (gameStarted && activeMovie != null && currentQuestion == null) ...[
+                        const SizedBox(height: 40),
+                        const CircularProgressIndicator(color: Colors.amber),
+                        const SizedBox(height: 16),
+                        Text(
+                          "🎬 Seçilen film: $activeMovie\nSorular hazırlanıyor...",
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white70, fontSize: 15),
+                        ),
+                      ],
                       if (gameStarted && activeMovie != null && currentQuestion != null) ...[
                         Container(
                           padding: const EdgeInsets.all(16),
@@ -290,6 +420,17 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
                                 final optionText = opt.toString();
                                 final isSelected = selectedOption == optionText;
 
+                                // Renkler: seçilen = sarı; soru kapanınca doğru = yeşil, yanlış seçimim = kırmızı
+                                Color bgColor = isSelected ? Colors.amber : const Color(0xFF2A2A2A);
+                                if (revealedAnswer != null) {
+                                  if (optionText == revealedAnswer) {
+                                    bgColor = Colors.green;
+                                  } else if (isSelected) {
+                                    bgColor = Colors.redAccent;
+                                  }
+                                }
+                                final textColor = (isSelected && revealedAnswer == null) ? Colors.black : Colors.white;
+
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 8.0),
                                   child: InkWell(
@@ -297,13 +438,13 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
                                       decoration: BoxDecoration(
-                                        color: isSelected ? Colors.amber : const Color(0xFF2A2A2A),
+                                        color: bgColor,
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
                                         optionText,
                                         style: TextStyle(
-                                          color: isSelected ? Colors.black : Colors.white,
+                                          color: textColor,
                                           fontWeight: FontWeight.bold,
                                         ),
                                       ),
@@ -311,6 +452,33 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
                                   ),
                                 );
                               })),
+                              // Cevap durumu
+                              if (revealedAnswer == null && (selectedOption != null || answeredCount > 0))
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    selectedOption != null
+                                        ? "✓ Cevabın alındı — $answeredCount/$answeredTotal oyuncu cevapladı"
+                                        : "$answeredCount/$answeredTotal oyuncu cevapladı",
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                  ),
+                                ),
+                              if (revealedAnswer != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    selectedOption == revealedAnswer
+                                        ? "🎉 Doğru! Sonraki soru geliyor..."
+                                        : "Doğru cevap: $revealedAnswer — sonraki soru geliyor...",
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: selectedOption == revealedAnswer ? Colors.greenAccent : Colors.white70,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -390,6 +558,27 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
                                 : "Kazanan: $finalWinner"),
                         style: const TextStyle(color: Colors.white70, fontSize: 16),
                       ),
+                      const SizedBox(height: 24),
+
+                      // Sıralama (Leaderboard)
+                      ...leaderboard.asMap().entries.map((entry) {
+                        final rank = entry.key + 1;
+                        final row = entry.value as Map<String, dynamic>;
+                        final isMe = row['player'] == myUsername;
+                        final medal = rank == 1 ? "🥇" : rank == 2 ? "🥈" : rank == 3 ? "🥉" : "$rank.";
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Text(
+                            "$medal  ${row['player']}${isMe ? ' (Ben)' : ''}  —  ${row['score']} puan"
+                            "${(row['bonus'] ?? 0) > 0 ? '  (+${row['bonus']} sıralama)' : ''}",
+                            style: TextStyle(
+                              color: isMe ? Colors.amber : Colors.white,
+                              fontSize: 16,
+                              fontWeight: isMe ? FontWeight.bold : FontWeight.normal,
+                            ),
+                          ),
+                        );
+                      }),
                       const SizedBox(height: 35),
 
                       ElevatedButton(

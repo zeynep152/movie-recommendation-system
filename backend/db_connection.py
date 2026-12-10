@@ -37,3 +37,32 @@ def get_random_popular_movies(limit=5):
         print(f"DB Error: {e}")
         # Hata durumunda uygulamanın takılmaması için varsayılan liste
         return ["Inception", "Interstellar", "The Dark Knight", "The Matrix", "Pulp Fiction"]
+
+def get_movie_year(title):
+    """Film adına göre vizyon yılını döndürür (yedek quiz sorusu için)."""
+    try:
+        conn = get_db()
+        row = conn.execute("SELECT release_year FROM movies WHERE title = ? LIMIT 1", (title,)).fetchone()
+        conn.close()
+        if row and row["release_year"]:
+            return int(row["release_year"])
+    except Exception as e:
+        print(f"DB Error: {e}")
+    return None
+
+
+def get_random_movies_with_year(limit=4):
+    """Farklı yıllarda çıkmış rastgele popüler filmler (yedek quiz sorusu için)."""
+    try:
+        conn = get_db()
+        rows = conn.execute("""
+            SELECT title, release_year FROM movies
+            WHERE vote_count > 500 AND release_year IS NOT NULL
+            GROUP BY release_year
+            ORDER BY RANDOM() LIMIT ?
+        """, (limit,)).fetchall()
+        conn.close()
+        return [(row["title"], int(row["release_year"])) for row in rows]
+    except Exception as e:
+        print(f"DB Error: {e}")
+        return []
