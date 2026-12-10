@@ -21,6 +21,7 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
   // Konfeti ve Bitiş Kontrolcüleri
   late ConfettiController _confettiController;
   bool isGameOver = false;
+  bool _connectionClosedHandled = false; // Bağlantı kopma uyarısı bir kez gösterilsin
   String finalWinner = "";
   int questionCount = 1;
 
@@ -108,6 +109,7 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
 
           if (type == 'JOIN_REJECTED') {
             // Oda dolu / oyun başlamış / isim kullanımda / oda yok
+            _connectionClosedHandled = true; // Sunucu bağlantıyı kapatacak; kopma uyarısı gösterilmesin
             if (mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(content: Text('Odaya katılamadın: ${decoded['reason']}')),
@@ -178,7 +180,42 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
           }
         }
       } catch (_) {}
-    });
+    },
+    // Bağlantı koparsa (Wi-Fi gitti, sunucu kapandı vb.) oyuncu bilgilendirilir
+    onDone: _onConnectionLost,
+    onError: (_) => _onConnectionLost());
+  }
+
+  // Bağlantı koptuğunda uyarı gösterir; oyuncu aynı isim ve oda koduyla geri dönebilir
+  void _onConnectionLost() {
+    if (!mounted || _connectionClosedHandled || isGameOver) return;
+    _connectionClosedHandled = true;
+    _countdownTimer?.cancel();
+    _questionTimer?.cancel();
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1E1E1E),
+        title: const Text("📡 Bağlantı koptu", style: TextStyle(color: Colors.white)),
+        content: Text(
+          "Sunucuyla bağlantın kesildi. Oyun diğer oyuncular için devam ediyor.\n\n"
+          "Lobiden aynı isim ($myUsername) ve oda kodu (${widget.roomId}) ile tekrar katılarak "
+          "kaldığın yerden devam edebilirsin.",
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext); // Uyarıyı kapat
+              Navigator.pop(context, widget.roomId); // Lobiye dön (oda kodu otomatik doldurulur)
+            },
+            child: const Text("Lobiye Dön", style: TextStyle(color: Colors.amber)),
+          ),
+        ],
+      ),
+    );
   }
 
   void banMovie(String movie) {

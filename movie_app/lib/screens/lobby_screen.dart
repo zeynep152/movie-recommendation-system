@@ -36,6 +36,12 @@ class _LobbyScreenState extends State<LobbyScreen> {
     _profileName = _nameController.text.trim();
   }
 
+  // Odadan dönüldüğünde: bağlantı koptuysa oda kodu geri gelir ve kutuya yazılır (tekrar katılım kolaylığı)
+  void _onReturnFromRoom(dynamic result) {
+    if (result is String) _codeController.text = result;
+    _refreshProfile();
+  }
+
   // İsim değiştiğinde veya oyundan dönüldüğünde profil kartını yeniler
   void _refreshProfile() {
     if (!mounted) return;
@@ -89,7 +95,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
             MaterialPageRoute(
               builder: (context) => QuizRoomScreen(roomId: createdRoomId, playerName: name),
             ),
-          ).then((_) => _refreshProfile()); // Oyun bitince yeni seviye/rozetler görünsün
+          ).then(_onReturnFromRoom); // Oyun bitince yeni seviye/rozetler görünsün
         }
       }
     } catch (e) {
@@ -114,7 +120,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
         MaterialPageRoute(
           builder: (context) => QuizRoomScreen(roomId: code, playerName: name),
         ),
-      ).then((_) => _refreshProfile());
+      ).then(_onReturnFromRoom);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Lütfen 6 haneli geçerli bir oda kodu girin!')),
