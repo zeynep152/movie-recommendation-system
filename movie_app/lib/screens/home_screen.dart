@@ -4,6 +4,7 @@ import '../services/user_session.dart';
 import '../models/movie.dart';
 import 'details_screen.dart';
 import 'profile_screen.dart';
+import 'lobby_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -19,9 +20,13 @@ class _HomeScreenState extends State<HomeScreen> {
   // Sayfalar arası geçiş için liste
   final List<Widget> _pages = [
     const MovieDiscoverPage(),
-    const Center(child: Text("Arşiv Sayfası (Yapım Aşamasında)")),
+    const LobbyScreen(), // Quiz modülü: oda kur / odaya katıl
     const ProfileScreen(),
   ];
+
+  // Her sekmenin sürüm numarası: sekmeye geçildiğinde artırılır ve sayfa yeniden oluşturulur.
+  // Böylece giriş yapma, favori/izleme listesine ekleme gibi değişiklikler diğer sekmelerde hemen görünür.
+  final List<int> _pageVersions = [0, 0, 0];
 
   @override
   Widget build(BuildContext context) {
@@ -29,17 +34,23 @@ class _HomeScreenState extends State<HomeScreen> {
       // IndexedStack: Sayfalar arası geçişte verilerin kaybolmamasını sağlar.
       body: IndexedStack(
         index: _currentIndex,
-        children: _pages,
+        children: List.generate(_pages.length, (i) => KeyedSubtree(
+              key: ValueKey('page-$i-${_pageVersions[i]}'),
+              child: _pages[i],
+            )),
       ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
+        onTap: (index) => setState(() {
+          if (index != _currentIndex) _pageVersions[index]++; // Sekme açılınca verileri tazele
+          _currentIndex = index;
+        }),
         backgroundColor: const Color(0xFF1F1F1F),
         selectedItemColor: Colors.amber,
         unselectedItemColor: Colors.grey,
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Ana Sayfa'),
-          BottomNavigationBarItem(icon: Icon(Icons.video_library), label: 'Arşiv'),
+          BottomNavigationBarItem(icon: Icon(Icons.quiz), label: 'Quiz'),
           BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profil'),
         ],
       ),

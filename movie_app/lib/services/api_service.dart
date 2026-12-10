@@ -1,21 +1,12 @@
 import 'dart:convert';
-import 'dart:io'; // Platform tespiti için gerekli
-import 'package:flutter/foundation.dart'; // kIsWeb kontrolü için gerekli
 import 'package:http/http.dart' as http;
 import '../models/movie.dart';
+import '../config.dart';
 
 class ApiService {
-  // 🌟 DİNAMİK URL TESPİTİ
-  // Bu fonksiyon uygulamanın çalıştığı yere göre doğru adresi seçer.
-  String get baseUrl {
-    if (kIsWeb) {
-      return "http://localhost:8000"; // Tarayıcı için
-    } else if (Platform.isAndroid) {
-      return "http://10.0.2.2:8000"; // Android Emülatör için bilgisayar adresi
-    } else {
-      return "http://127.0.0.1:8000"; // iOS veya diğerleri için
-    }
-  }
+  // Sunucu adresi tek yerden (config.dart) yönetilir; quiz ekranlarıyla aynı adres kullanılır.
+  // Fiziksel telefon, emülatör ve masaüstünde bilgisayarın ağ IP'si çalışır.
+  String get baseUrl => httpBase;
 
   // Popüler Filmleri Getir
   Future<List<Movie>> fetchPopularMovies() async {
