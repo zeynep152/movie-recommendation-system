@@ -13,6 +13,7 @@ from google import genai
 from db_connection import get_db, get_random_popular_movies
 from ml_logic import ml_manager
 from websocket_manager import manager
+import gamification
 
 app = FastAPI(title="CINEMOD API")
 
@@ -158,6 +159,7 @@ GENRE_COLORS = {
 @app.on_event("startup")
 def startup_event():
     ml_manager.build_knn()
+    gamification.init_stats_table()
 
 # --- API ENDPOINT'LERİ ---
 
@@ -606,6 +608,20 @@ async def next_question_or_finish(room_id: str):
         leaders = [row["player"] for row in leaderboard if row["score"] == top_score]
         final_winner = leaders[0] if len(leaders) == 1 else "BERABERE"
 
+        # Oyunlaştırma: sonuçları kalıcı kaydet, seviye atlama ve yeni rozetleri ekle (botlar hariç)
+        for row in leaderboard:
+            if gamification.is_bot(row["player"]):
+                continue
+            try:
+                result = gamification.record_game_result(row["player"], row["score"], row["player"] == final_winner)
+                row.update({
+                    "level": result["level"],
+                    "level_up": result["level_up"],
+                    "new_badges": result["new_badges"]
+                })
+            except Exception as e:
+                print(f"Istatistik kaydedilemedi ({row['player']}): {e}")
+
         state["game_over"] = True
         await manager.broadcast_json({
             "type": "GAME_OVER",
@@ -791,3 +807,8 @@ async def create_room(req: Optional[CreateRoomRequest] = None):
         "max_players": max_players,
         "countdown_seconds": countdown_seconds
     }
+
+@app.get("/player/{player_name}/profile")
+async def player_profile(player_name: str):
+    """Quiz profili: toplam puan, seviye, sonraki seviyeye ilerleme ve rozetler."""
+    return gamification.get_player_profile(player_name)

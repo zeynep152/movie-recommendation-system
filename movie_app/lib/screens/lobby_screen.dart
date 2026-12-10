@@ -5,6 +5,7 @@ import 'dart:math';
 import 'quiz_room_screen.dart';
 import '../config.dart';
 import '../services/user_session.dart';
+import '../widgets/quiz_profile_card.dart';
 
 class LobbyScreen extends StatefulWidget {
   const LobbyScreen({super.key});
@@ -23,11 +24,25 @@ class _LobbyScreenState extends State<LobbyScreen> {
   int _maxPlayers = 8;
   int _countdownSeconds = 30;
 
+  // Quiz profil kartı: hangi isim için gösterildiği ve yenileme sayacı
+  String _profileName = '';
+  int _profileVersion = 0;
+
   @override
   void initState() {
     super.initState();
     // Giriş yapılmışsa kullanıcı adı, yoksa rastgele bir isim önerilir
     _nameController.text = UserSession().username ?? "Oyuncu_${Random().nextInt(900) + 100}";
+    _profileName = _nameController.text.trim();
+  }
+
+  // İsim değiştiğinde veya oyundan dönüldüğünde profil kartını yeniler
+  void _refreshProfile() {
+    if (!mounted) return;
+    setState(() {
+      _profileName = _nameController.text.replaceAll(':', '').trim();
+      _profileVersion++;
+    });
   }
 
   @override
@@ -74,7 +89,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
             MaterialPageRoute(
               builder: (context) => QuizRoomScreen(roomId: createdRoomId, playerName: name),
             ),
-          );
+          ).then((_) => _refreshProfile()); // Oyun bitince yeni seviye/rozetler görünsün
         }
       }
     } catch (e) {
@@ -99,7 +114,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
         MaterialPageRoute(
           builder: (context) => QuizRoomScreen(roomId: code, playerName: name),
         ),
-      );
+      ).then((_) => _refreshProfile());
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Lütfen 6 haneli geçerli bir oda kodu girin!')),
@@ -161,7 +176,18 @@ class _LobbyScreenState extends State<LobbyScreen> {
                 fillColor: const Color(0xFF1E1E1E),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
               ),
+              onSubmitted: (_) => _refreshProfile(),
+              onTapOutside: (_) {
+                FocusScope.of(context).unfocus();
+                if (_nameController.text.trim() != _profileName) _refreshProfile();
+              },
             ),
+            // Bu isimle oynanan oyunlara göre seviye ve rozetler
+            if (_profileName.isNotEmpty)
+              QuizProfileCard(
+                key: ValueKey('$_profileName-$_profileVersion'),
+                playerName: _profileName,
+              ),
             const SizedBox(height: 16),
             // Oda ayarları: min/max oyuncu ve katılım süresi
             Row(

@@ -6,6 +6,7 @@ import '../services/user_session.dart';
 import '../services/api_service.dart';
 import 'login_screen.dart'; // Ayrı dosyada duran giriş ekranı
 import 'details_screen.dart'; // Kartlara tıklanınca detay sayfasına gitmek için
+import '../widgets/quiz_profile_card.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -139,6 +140,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: [
           Text("Merhaba, ${UserSession().username}!", style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
           const SizedBox(height: 25),
+          // Quiz oyunlaştırma: seviye ve rozetler (quiz'de kullanıcı adıyla oynanan oyunlar)
+          const Text("Quiz Profilin", style: TextStyle(fontSize: 18, color: Colors.amber)),
+          const SizedBox(height: 10),
+          QuizProfileCard(playerName: UserSession().username ?? ''),
+          const SizedBox(height: 30),
           const Text("Duygu Profilin", style: TextStyle(fontSize: 18, color: Colors.amber)),
           const SizedBox(height: 10),
           _buildEmotionStats(), // Kutulu istatistik grafiği

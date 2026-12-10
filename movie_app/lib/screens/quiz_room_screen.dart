@@ -506,6 +506,9 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
                   color: Colors.black.withOpacity(0.92),
                   width: double.infinity,
                   height: double.infinity,
+                  child: Center(
+                    child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -579,6 +582,37 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
                           ),
                         );
                       }),
+
+                      // Oyunlaştırma: benim seviyem, seviye atlama ve yeni rozetlerim
+                      ...() {
+                        final myRow = leaderboard.cast<Map<String, dynamic>>().firstWhere(
+                              (r) => r['player'] == myUsername,
+                              orElse: () => <String, dynamic>{},
+                            );
+                        final level = myRow['level'] as Map<String, dynamic>?;
+                        if (level == null) return <Widget>[];
+                        final newBadges = (myRow['new_badges'] as List<dynamic>?) ?? [];
+                        return <Widget>[
+                          const SizedBox(height: 16),
+                          Text(
+                            myRow['level_up'] == true
+                                ? "⬆️ Seviye atladın: ${level['icon']} ${level['name']}!"
+                                : "Seviyen: ${level['icon']} ${level['name']}",
+                            style: TextStyle(
+                              color: myRow['level_up'] == true ? Colors.greenAccent : Colors.white70,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          ...newBadges.map((b) => Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  "🏅 Yeni rozet: ${b['icon']} ${b['name']} — ${b['description']}",
+                                  style: const TextStyle(color: Colors.amber, fontSize: 14, fontWeight: FontWeight.bold),
+                                ),
+                              )),
+                        ];
+                      }(),
                       const SizedBox(height: 35),
 
                       ElevatedButton(
@@ -594,6 +628,8 @@ class _QuizRoomScreenState extends State<QuizRoomScreen> {
                         ),
                       ),
                     ],
+                  ),
+                    ),
                   ),
                 );
               },

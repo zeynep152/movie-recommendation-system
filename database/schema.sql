@@ -65,3 +65,13 @@ CREATE TABLE IF NOT EXISTS view_history (
     FOREIGN KEY (user_id) REFERENCES users(id),
     FOREIGN KEY (movie_id) REFERENCES movies(id)
 );
+
+-- Quiz oyunlaştırma: oyuncu adına göre kalıcı istatistikler (seviye/rozet hesaplaması için)
+CREATE TABLE IF NOT EXISTS player_stats (
+    player_name TEXT PRIMARY KEY,
+    total_points INTEGER DEFAULT 0,
+    games_played INTEGER DEFAULT 0,
+    wins INTEGER DEFAULT 0,
+    best_game_score INTEGER DEFAULT 0,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);

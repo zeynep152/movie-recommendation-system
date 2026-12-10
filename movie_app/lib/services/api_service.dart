@@ -121,6 +121,21 @@ class ApiService {
     return response.statusCode == 200;
   }
 
+  // Quiz profili: seviye, ilerleme ve rozetler (oyuncu adına göre)
+  Future<Map<String, dynamic>?> fetchPlayerProfile(String playerName) async {
+    try {
+      final response = await http.get(
+        Uri.parse("$baseUrl/player/${Uri.encodeComponent(playerName)}/profile"),
+      );
+      if (response.statusCode == 200) {
+        return json.decode(utf8.decode(response.bodyBytes));
+      }
+    } catch (e) {
+      print("Quiz profili alınamadı: $e");
+    }
+    return null;
+  }
+
   //  KULLANICI GİRİŞİ (Login)
   Future<Map<String, dynamic>?> login(String email, String password) async {
     try {

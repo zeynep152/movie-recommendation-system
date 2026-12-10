@@ -81,6 +81,11 @@ async def bot(name, room_id, host, is_reporter, afk=False):
                     print(f"\n[OYUN BİTTİ] kazanan: {msg['winner']}")
                     for i, row in enumerate(msg.get("leaderboard", []), 1):
                         print(f"  {i}. {row['player']}: {row['score']} puan (sıralama bonusu +{row.get('bonus', 0)})")
+                        if row.get("level"):
+                            up = " (SEVİYE ATLADI!)" if row.get("level_up") else ""
+                            print(f"     seviye: {row['level']['name']}{up}")
+                        for badge in row.get("new_badges", []):
+                            print(f"     yeni rozet: {badge['name']}")
                 return
 
             # Yeni bir soru geldiyse bir kez cevapla
@@ -101,6 +106,7 @@ async def main():
     parser.add_argument("--max", type=int, default=8, help="Yeni oda için maksimum oyuncu")
     parser.add_argument("--countdown", type=int, default=10, help="Yeni oda için geri sayım (sn)")
     parser.add_argument("--afk", action="store_true", help="Son bot hiç cevap vermez (süre dolumu testi)")
+    parser.add_argument("--prefix", default="Bot_", help="Bot isim öneki (Bot_ ile başlayanların istatistiği kaydedilmez)")
     args = parser.parse_args()
 
     room_id = args.room
@@ -113,7 +119,7 @@ async def main():
     tasks = []
     for i in range(args.players):
         afk = args.afk and i == args.players - 1
-        tasks.append(asyncio.create_task(bot(f"Bot_{i + 1}", room_id, args.host, i == 0, afk)))
+        tasks.append(asyncio.create_task(bot(f"{args.prefix}{i + 1}", room_id, args.host, i == 0, afk)))
         await asyncio.sleep(0.3)  # Botlar sırayla katılsın
     await asyncio.gather(*tasks)
 
